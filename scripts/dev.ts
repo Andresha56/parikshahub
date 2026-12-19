@@ -16,6 +16,8 @@ const procs: [string, string, Record<string, string>][] = [
   ['applicant', 'src/services/applicant/main.ts', { PORT: '4001', DATABASE_URL: `${pg}/pk_applicant` }],
   ['payments', 'src/services/payments/main.ts', { PORT: '4002', DATABASE_URL: `${pg}/pk_payments` }],
   ['payments-worker', 'src/services/payments/worker.ts', { DATABASE_URL: `${pg}/pk_payments` }],
+  ['allocation', 'src/services/allocation/main.ts', { PORT: '4003', DATABASE_URL: `${pg}/pk_allocation` }],
+  ['allocation-worker', 'src/services/allocation/worker.ts', { DATABASE_URL: `${pg}/pk_allocation` }],
 ];
 for (const [name, file, extra] of procs) {
   const p = spawn('npx', ['tsx', file], { env: { ...process.env, ...common, ...extra, SERVICE: name }, stdio: ['ignore', 'pipe', 'pipe'] });

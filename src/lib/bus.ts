@@ -43,12 +43,36 @@ export async function consume(db: Db, group: string, streams: string[], handlers
   const safe = (s: string, id: string, f: string[]) =>
     handle(s, id, f).catch((err) => log.warn({ err, stream: s, id, group }, 'event handling failed; will retry'));
 
+  // Fast path: a whole read (up to 200 messages) in one transaction. If anything in it fails,
+  // fall back to one message at a time so a single bad message cannot hold back the others.
+  const handleBatch = async (s: string, msgs: [string, string[]][]) => {
+    try {
+      const evs = msgs.map(([, f]) => upcast(JSON.parse(f[1]) as Envelope));
+      const afters: (() => Promise<unknown>)[] = [];
+      await db.transaction(async (tx) => {
+        const ids = evs.filter((e) => handlers[e.type]).map((e) => ({ eventId: e.id }));
+        const fresh = new Set(ids.length
+          ? (await tx.insert(inbox).values(ids).onConflictDoNothing().returning()).map((r) => r.eventId) : []);
+        for (const e of evs) {
+          if (!fresh.delete(e.id)) continue; // already consumed, or a duplicate inside this batch
+          const a = await withTrace(e.traceId, () => handlers[e.type](tx, e));
+          if (a) afters.push(a);
+        }
+      });
+      for (const a of afters) await a();
+      await redis.xack(s, group, ...msgs.map(([id]) => id));
+    } catch (err) {
+      log.warn({ err, stream: s, group }, 'batch failed; retrying one by one');
+      for (const [id, f] of msgs) await safe(s, id, f);
+    }
+  };
+
   (async () => {
     for (;;) {
       try {
-        const res = (await conn.xreadgroup('GROUP', group, me, 'COUNT', 100, 'BLOCK', 2000,
+        const res = (await conn.xreadgroup('GROUP', group, me, 'COUNT', 200, 'BLOCK', 2000,
           'STREAMS', ...streams, ...streams.map(() => '>'))) as [string, [string, string[]][]][] | null;
-        for (const [s, msgs] of res ?? []) for (const [id, f] of msgs) await safe(s, id, f);
+        for (const [s, msgs] of res ?? []) await handleBatch(s, msgs);
       } catch (err) {
         log.error({ err }, 'xreadgroup failed');
         await new Promise((r) => setTimeout(r, 1000));

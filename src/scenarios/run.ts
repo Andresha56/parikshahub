@@ -20,7 +20,7 @@ if (require.main === module) {
     const args = process.argv.slice(2);
     const seedAt = args.indexOf('--seed');
     const seed = seedAt >= 0 ? Number(args[seedAt + 1]) : 42;
-    const which = args.filter((a, i) => !a.startsWith('--') && i !== seedAt + 1);
+    const which = args.filter((a, i) => !a.startsWith('--') && (seedAt < 0 || i !== seedAt + 1));
     const ids = !which.length || which[0] === 'all' ? scenarios.map((s) => s.id) : which.map(Number);
     let allOk = true;
     for (const id of ids) {

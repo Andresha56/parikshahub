@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { openDb } from '../../lib/db';
-import { emit, startRelay, streamOf } from '../../lib/outbox';
+import { emit, emitMany, startRelay, streamOf } from '../../lib/outbox';
+import { demoApplicant } from './demo';
 import { consume } from '../../lib/bus';
 import { listen, makeApp } from '../../lib/http';
 import { requireRole, signToken } from '../../lib/auth';
@@ -62,6 +63,28 @@ async function main() {
     if (!a) return void res.status(404).json({ error: 'not found' });
     const { idempotencyKey, ...pub } = a;
     res.json(pub);
+  });
+
+  // Demo data: N deterministic applicants from a seed, inserted with their events in batches.
+  // Idempotent per (seed, index), so re-running adds nothing. Demo applicants are fee-waived so they
+  // are eligible for allocation without simulating 9 lakh payments (payments has its own scenario).
+  app.post('/admin/applicants/bulk', requireRole('admin'), async (req, res) => {
+    const count = Math.min(Number(req.body.count ?? 1000), 1_000_000);
+    const seed = Number(req.body.seed ?? 1);
+    let inserted = 0;
+    for (let from = 0; from < count; from += 5000) {
+      const rows = Array.from({ length: Math.min(5000, count - from) }, (_, k) => demoApplicant(seed, from + k));
+      await db.transaction(async (tx) => {
+        const got = await tx.insert(applicants).values(rows).onConflictDoNothing().returning();
+        inserted += got.length;
+        await emitMany(tx, 'applicant.registered', 1, got.map((a) => ({
+          applicantId: a.id, appNo: a.appNo, name: a.name, dob: a.dob, phone: a.phone,
+          districtPrefs: a.districtPrefs, needsGroundFloor: a.needsGroundFloor, needsScribe: a.needsScribe,
+          feeWaiver: a.feeWaiver, appliedAt: a.appliedAt.toISOString(),
+        })));
+      });
+    }
+    res.json({ inserted });
   });
 
   listen(app, Number(env('PORT', '4001')));

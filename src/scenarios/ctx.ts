@@ -5,6 +5,7 @@ import { signToken } from '../lib/auth';
 export const urls = {
   applicant: process.env.APPLICANT_URL ?? 'http://127.0.0.1:4001',
   payments: process.env.PAYMENTS_URL ?? 'http://127.0.0.1:4002',
+  allocation: process.env.ALLOCATION_URL ?? 'http://127.0.0.1:4003',
   gateway: process.env.GATEWAY_URL ?? 'http://127.0.0.1:4100',
 };
 export const adminToken = () => signToken({ sub: 'scenario-runner', role: 'admin' });

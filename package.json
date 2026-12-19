@@ -5,7 +5,7 @@
     "dev": "tsx scripts/dev.ts",
     "build": "tsc -p .",
     "typecheck": "tsc --noEmit -p .",
-    "db:generate": "for s in applicant payments; do SVC=$s drizzle-kit generate; done",
+    "db:generate": "for s in applicant payments allocation; do SVC=$s drizzle-kit generate; done",
     "scenario": "tsx src/scenarios/run.ts",
     "test": "node --import tsx --test test/*.test.ts"
   },

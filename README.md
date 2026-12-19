@@ -20,10 +20,10 @@ docker compose up -d --build
 ## Tests, scenarios, scaling
 
 ```bash
-docker compose run --rm runner npm test
+docker compose run --rm --build runner npm test
 ```
 ```bash
-docker compose run --rm runner npm run scenario -- 1 --seed 42
+docker compose run --rm --build runner npm run scenario -- 1 --seed 42
 ```
 ```bash
 docker compose up -d --scale payments-worker=3

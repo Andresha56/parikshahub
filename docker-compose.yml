@@ -2,7 +2,7 @@ name: parikshahub
 # One command: docker compose up --build
 # Scale a worker: docker compose up -d --scale payments-worker=3
 # Kill one component: docker compose kill payments-worker   (restart: docker compose start payments-worker)
-# Tests / scenarios against the running stack: docker compose run --rm runner npm test
+# Tests / scenarios against the running stack: docker compose run --rm --build runner npm test
 
 x-app: &app
   build: .
@@ -56,16 +56,28 @@ services:
     command: ["node", "--import", "tsx", "src/services/payments/worker.ts"]
     environment: { <<: *env, SERVICE: payments-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_payments" }
 
+  allocation:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/allocation/main.ts"]
+    environment: { <<: *env, PORT: "4003", SERVICE: allocation, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_allocation" }
+    ports: ["4003:4003"]
+
+  allocation-worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/allocation/worker.ts"]
+    environment: { <<: *env, SERVICE: allocation-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_allocation", NODE_OPTIONS: "--max-old-space-size=3072" }
+
   runner:
     <<: *app
     profiles: [tools]
     restart: "no"
-    depends_on: [applicant, payments, payments-worker, sim-gateway]
+    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, sim-gateway]
     command: ["npm", "test"]
     environment:
       <<: *env
       APPLICANT_URL: http://applicant:4001
       PAYMENTS_URL: http://payments:4002
+      ALLOCATION_URL: http://allocation:4003
       GATEWAY_URL: http://sim-gateway:4100
 
 volumes:
