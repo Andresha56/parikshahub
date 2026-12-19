@@ -2,8 +2,8 @@ import { Scenario, adminToken, http, urls, waitFor } from './ctx';
 
 // Scale: S2_COUNT applicants (default 30,000 for the test suite; 900000 for the full board).
 // Centre capacities are scaled so seats/applicants keeps the real ratio (450 centres, ~9.45 lakh seats).
-const COUNT = Number(process.env.S2_COUNT ?? 30_000);
-const DATA_SEED = 2026; // demo data is fixed so repeated runs see the same applicants
+export const COUNT = Number(process.env.S2_COUNT ?? 30_000);
+export const DATA_SEED = 2026; // demo data is fixed so repeated runs see the same applicants
 
 export const s02: Scenario = {
   id: 2,

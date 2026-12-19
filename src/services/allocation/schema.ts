@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 export { outbox, inbox } from '../../lib/outbox-tables';
 
@@ -49,7 +49,7 @@ export const seats = pgTable('seats', {
   seatNo: integer('seat_no').notNull(),
   scribeSeatNo: integer('scribe_seat_no'),
   groundFloor: boolean('ground_floor').notNull(),
-  version: integer('version').notNull().default(1),
+  version: bigint('version', { mode: 'number' }).notNull().default(1),
 }, (t) => [
   primaryKey({ columns: [t.runId, t.applicantId] }),
   uniqueIndex('one_per_seat').on(t.runId, t.centreId, t.shift, t.seatNo),

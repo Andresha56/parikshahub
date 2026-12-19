@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { openDb } from '../../lib/db';
 import { emit, emitMany, startRelay, streamOf } from '../../lib/outbox';
 import { demoApplicant } from './demo';
+import { ensureBucket, putObject } from '../../lib/s3';
+import { sql } from 'drizzle-orm';
 import { consume } from '../../lib/bus';
 import { listen, makeApp } from '../../lib/http';
 import { requireRole, signToken } from '../../lib/auth';
@@ -25,6 +27,7 @@ const Register = z.object({
 async function main() {
   await startClock();
   const { db, pool } = await openDb('applicant');
+  await ensureBucket();
   await startRelay(pool, 'applicant');
 
   await consume(db, 'applicant', [streamOf('payments')], {
@@ -63,6 +66,25 @@ async function main() {
     if (!a) return void res.status(404).json({ error: 'not found' });
     const { idempotencyKey, ...pub } = a;
     res.json(pub);
+  });
+
+  // Photo update: stored in object storage, then announced so the admit card is regenerated.
+  app.put('/applicants/me/photo', requireRole('candidate'), async (req, res) => {
+    const img = Buffer.from(String(req.body.imageBase64 ?? ''), 'base64');
+    if (img.length < 4 || img.length > 1_000_000) return void res.status(400).json({ error: 'photo must be 4 bytes to 1 MB' });
+    const id = res.locals.user.sub;
+    const out = await db.transaction(async (tx) => {
+      const [a] = await tx.update(applicants).set({ photoVersion: sql`${applicants.photoVersion} + 1` })
+        .where(eq(applicants.id, id)).returning();
+      if (!a) return null;
+      const key = `photos/${id}/v${a.photoVersion}.jpg`;
+      await putObject(key, img, 'image/jpeg'); // inside the tx: if the upload fails, the version bump rolls back
+      await tx.update(applicants).set({ photoKey: key }).where(eq(applicants.id, id));
+      await emit(tx, 'applicant.photo_updated', 1, { applicantId: id, photoVersion: a.photoVersion, photoKey: key });
+      return { photoVersion: a.photoVersion };
+    });
+    if (!out) return void res.status(404).json({ error: 'not found' });
+    res.json(out);
   });
 
   // Demo data: N deterministic applicants from a seed, inserted with their events in batches.

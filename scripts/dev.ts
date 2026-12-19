@@ -17,6 +17,8 @@ const procs: [string, string, Record<string, string>][] = [
   ['payments', 'src/services/payments/main.ts', { PORT: '4002', DATABASE_URL: `${pg}/pk_payments` }],
   ['payments-worker', 'src/services/payments/worker.ts', { DATABASE_URL: `${pg}/pk_payments` }],
   ['allocation', 'src/services/allocation/main.ts', { PORT: '4003', DATABASE_URL: `${pg}/pk_allocation` }],
+  ['admitcard', 'src/services/admitcard/main.ts', { PORT: '4004', DATABASE_URL: `${pg}/pk_admitcard` }],
+  ['admitcard-worker', 'src/services/admitcard/worker.ts', { DATABASE_URL: `${pg}/pk_admitcard` }],
   ['allocation-worker', 'src/services/allocation/worker.ts', { DATABASE_URL: `${pg}/pk_allocation` }],
 ];
 for (const [name, file, extra] of procs) {

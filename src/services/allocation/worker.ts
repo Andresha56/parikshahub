@@ -31,11 +31,13 @@ async function main() {
     const centreById = new Map(ctr.map((c) => [c.id, c]));
     log.info({ runId, candidates: cs.length, seated: result.seats.length, ms: Date.now() - t0 }, 'allocation computed');
 
+    // Seat versions only ever grow (run time in ms), so consumers can drop older seat events.
+    const seatVersion = now().getTime();
     await db.transaction(async (tx) => {
       await tx.delete(seats).where(eq(seats.runId, runId)); // a retried job starts clean
       await tx.delete(unallocated).where(eq(unallocated.runId, runId));
       for (let i = 0; i < result.seats.length; i += 5000) {
-        await tx.insert(seats).values(result.seats.slice(i, i + 5000).map((s) => ({ runId, ...s })));
+        await tx.insert(seats).values(result.seats.slice(i, i + 5000).map((s) => ({ runId, ...s, version: seatVersion })));
       }
       for (let i = 0; i < result.unallocated.length; i += 5000) {
         await tx.insert(unallocated).values(result.unallocated.slice(i, i + 5000).map((applicantId) => ({ runId, applicantId })));
@@ -46,7 +48,7 @@ async function main() {
         await emitMany(tx, 'allocation.seat_assigned', 1, result.seats.map((s) => {
           const c = centreById.get(s.centreId)!;
           return { applicantId: s.applicantId, runId, centreId: s.centreId, centreName: c.name, district: c.district,
-            shift: s.shift, seatNo: s.seatNo, scribeSeatNo: s.scribeSeatNo, groundFloor: s.groundFloor, seatVersion: 1 };
+            shift: s.shift, seatNo: s.seatNo, scribeSeatNo: s.scribeSeatNo, groundFloor: s.groundFloor, seatVersion };
         }));
         await emitMany(tx, 'allocation.unallocated', 1, result.unallocated.map((applicantId) => ({ applicantId, runId })));
       }

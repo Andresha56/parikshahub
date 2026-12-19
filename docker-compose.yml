@@ -10,6 +10,7 @@ x-app: &app
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
+    s3: { condition: service_healthy }
   environment: &env
     REDIS_URL: redis://redis:6379
     AUTH_SECRET: dev-only-secret
@@ -17,6 +18,7 @@ x-app: &app
     GATEWAY_URL: http://sim-gateway:4100
     GATEWAY_PUBLIC_URL: http://localhost:4100
     PAYMENTS_PUBLIC_URL: http://payments:4002
+    S3_URL: http://s3:8333
 
 services:
   postgres:
@@ -31,6 +33,14 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes: [redisdata:/data]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }
+
+  s3:
+    # S3-compatible object storage (SeaweedFS; MinIO no longer publishes container images).
+    # Dev setup without S3 auth configured: any access key is accepted.
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-volume.max=0"]
+    volumes: [s3data:/data]
+    healthcheck: { test: ["CMD", "nc", "-z", "127.0.0.1", "8333"], interval: 3s, retries: 40 }
 
   sim-gateway:
     <<: *app
@@ -67,19 +77,33 @@ services:
     command: ["node", "--import", "tsx", "src/services/allocation/worker.ts"]
     environment: { <<: *env, SERVICE: allocation-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_allocation", NODE_OPTIONS: "--max-old-space-size=3072" }
 
+  admitcard:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/admitcard/main.ts"]
+    environment: { <<: *env, PORT: "4004", SERVICE: admitcard, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_admitcard", PUBLIC_URL: "http://localhost:4004" }
+    ports: ["4004:4004"]
+
+  admitcard-worker:
+    <<: *app
+    deploy: { replicas: 2 }
+    command: ["node", "--import", "tsx", "src/services/admitcard/worker.ts"]
+    environment: { <<: *env, SERVICE: admitcard-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_admitcard" }
+
   runner:
     <<: *app
     profiles: [tools]
     restart: "no"
-    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, sim-gateway]
+    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, sim-gateway]
     command: ["npm", "test"]
     environment:
       <<: *env
       APPLICANT_URL: http://applicant:4001
       PAYMENTS_URL: http://payments:4002
       ALLOCATION_URL: http://allocation:4003
+      ADMITCARD_URL: http://admitcard:4004
       GATEWAY_URL: http://sim-gateway:4100
 
 volumes:
+  s3data:
   pgdata:
   redisdata:

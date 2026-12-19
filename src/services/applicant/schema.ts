@@ -14,4 +14,6 @@ export const applicants = pgTable('applicants', {
   feeWaiver: boolean('fee_waiver').notNull().default(false),
   appliedAt: timestamp('applied_at', { withTimezone: true }).notNull(),
   feeStatus: text('fee_status').notNull(), // PENDING | PAID | WAIVED
+  photoVersion: integer('photo_version').notNull().default(1),
+  photoKey: text('photo_key'),
 });

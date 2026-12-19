@@ -22,7 +22,8 @@ export const enqueue = (q: string, data: object, opts: JobsOptions & { jobId: st
 
 export function work<T>(name: string, fn: Processor<T & { traceId?: string }>, concurrency = 10) {
   const w = new Worker<T & { traceId?: string }>(name, (job, token) => withTrace(job.data.traceId, () => fn(job, token)),
-    { connection: newRedis(), concurrency });
+    // A killed worker's job is detected as stalled within ~10 s and handed to another worker.
+    { connection: newRedis(), concurrency, lockDuration: 10_000, stalledInterval: 5_000, maxStalledCount: 5 });
   w.on('failed', (job, err) => log.warn({ err, jobId: job?.id, attempts: job?.attemptsMade, queue: name },
     job && job.attemptsMade >= (job.opts.attempts ?? 1) ? 'job dead-lettered' : 'job failed; will retry'));
   return w;
