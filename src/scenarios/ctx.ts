@@ -7,6 +7,8 @@ export const urls = {
   payments: process.env.PAYMENTS_URL ?? 'http://127.0.0.1:4002',
   allocation: process.env.ALLOCATION_URL ?? 'http://127.0.0.1:4003',
   admitcard: process.env.ADMITCARD_URL ?? 'http://127.0.0.1:4004',
+  scanning: process.env.SCANNING_URL ?? 'http://127.0.0.1:4005',
+  hub: process.env.HUB_URL ?? 'http://127.0.0.1:4101',
   gateway: process.env.GATEWAY_URL ?? 'http://127.0.0.1:4100',
 };
 export const adminToken = () => signToken({ sub: 'scenario-runner', role: 'admin' });

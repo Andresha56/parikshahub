@@ -89,11 +89,29 @@ services:
     command: ["node", "--import", "tsx", "src/services/admitcard/worker.ts"]
     environment: { <<: *env, SERVICE: admitcard-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_admitcard" }
 
+  scanning:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/scanning/main.ts"]
+    environment: { <<: *env, PORT: "4005", SERVICE: scanning, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_scanning" }
+    ports: ["4005:4005"]
+
+  scanning-worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/scanning/worker.ts"]
+    environment: { <<: *env, SERVICE: scanning-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_scanning" }
+
+  sim-hub:
+    <<: *app
+    depends_on: []
+    command: ["node", "--import", "tsx", "src/sims/hub.ts"]
+    environment: { <<: *env, PORT: "4101", SERVICE: sim-hub, SCANNING_URL: "http://scanning:4005" }
+    ports: ["4101:4101"]
+
   runner:
     <<: *app
     profiles: [tools]
     restart: "no"
-    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, sim-gateway]
+    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, scanning, scanning-worker, sim-gateway, sim-hub]
     command: ["npm", "test"]
     environment:
       <<: *env
@@ -101,6 +119,8 @@ services:
       PAYMENTS_URL: http://payments:4002
       ALLOCATION_URL: http://allocation:4003
       ADMITCARD_URL: http://admitcard:4004
+      SCANNING_URL: http://scanning:4005
+      HUB_URL: http://sim-hub:4101
       GATEWAY_URL: http://sim-gateway:4100
 
 volumes:
