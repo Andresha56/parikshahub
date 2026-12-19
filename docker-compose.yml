@@ -1,0 +1,73 @@
+name: parikshahub
+# One command: docker compose up --build
+# Scale a worker: docker compose up -d --scale payments-worker=3
+# Kill one component: docker compose kill payments-worker   (restart: docker compose start payments-worker)
+# Tests / scenarios against the running stack: docker compose run --rm runner npm test
+
+x-app: &app
+  build: .
+  restart: on-failure
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  environment: &env
+    REDIS_URL: redis://redis:6379
+    AUTH_SECRET: dev-only-secret
+    GATEWAY_SECRET: gw-dev-secret
+    GATEWAY_URL: http://sim-gateway:4100
+    GATEWAY_PUBLIC_URL: http://localhost:4100
+    PAYMENTS_PUBLIC_URL: http://payments:4002
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: pk, POSTGRES_PASSWORD: pk }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "pk"], interval: 2s, retries: 30 }
+
+  redis:
+    image: redis:7-alpine
+    # Append-only file so queued jobs and stream entries survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }
+
+  sim-gateway:
+    <<: *app
+    depends_on: []
+    command: ["node", "--import", "tsx", "src/sims/gateway.ts"]
+    environment: { <<: *env, PORT: "4100", SERVICE: sim-gateway }
+    ports: ["4100:4100"]
+
+  applicant:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/applicant/main.ts"]
+    environment: { <<: *env, PORT: "4001", SERVICE: applicant, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_applicant" }
+    ports: ["4001:4001"]
+
+  payments:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/payments/main.ts"]
+    environment: { <<: *env, PORT: "4002", SERVICE: payments, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_payments" }
+    ports: ["4002:4002"]
+
+  payments-worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/payments/worker.ts"]
+    environment: { <<: *env, SERVICE: payments-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_payments" }
+
+  runner:
+    <<: *app
+    profiles: [tools]
+    restart: "no"
+    depends_on: [applicant, payments, payments-worker, sim-gateway]
+    command: ["npm", "test"]
+    environment:
+      <<: *env
+      APPLICANT_URL: http://applicant:4001
+      PAYMENTS_URL: http://payments:4002
+      GATEWAY_URL: http://sim-gateway:4100
+
+volumes:
+  pgdata:
+  redisdata:

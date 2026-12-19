@@ -1,0 +1,26 @@
+// Runs the whole platform as local processes (no Docker), for fast iteration and tests.
+// The Docker Compose file runs the very same entry points.
+import { spawn } from 'node:child_process';
+
+const pg = process.env.PG_BASE ?? 'postgres://or@localhost:5432';
+const common = {
+  REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6390',
+  AUTH_SECRET: 'dev-only-secret',
+  GATEWAY_SECRET: 'gw-dev-secret',
+  GATEWAY_URL: 'http://127.0.0.1:4100',
+  GATEWAY_PUBLIC_URL: 'http://127.0.0.1:4100',
+  PAYMENTS_PUBLIC_URL: 'http://127.0.0.1:4002',
+};
+const procs: [string, string, Record<string, string>][] = [
+  ['sim-gateway', 'src/sims/gateway.ts', { PORT: '4100' }],
+  ['applicant', 'src/services/applicant/main.ts', { PORT: '4001', DATABASE_URL: `${pg}/pk_applicant` }],
+  ['payments', 'src/services/payments/main.ts', { PORT: '4002', DATABASE_URL: `${pg}/pk_payments` }],
+  ['payments-worker', 'src/services/payments/worker.ts', { DATABASE_URL: `${pg}/pk_payments` }],
+];
+for (const [name, file, extra] of procs) {
+  const p = spawn('npx', ['tsx', file], { env: { ...process.env, ...common, ...extra, SERVICE: name }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const tag = (b: Buffer) => b.toString().trimEnd().split('\n').forEach((l) => console.log(`[${name}] ${l}`));
+  p.stdout.on('data', tag);
+  p.stderr.on('data', tag);
+  p.on('exit', (c) => console.log(`[${name}] exited ${c}`));
+}
