@@ -37,9 +37,9 @@ export const s03: Scenario = {
 
     const cards1 = await waitFor('reissued cards generated', async () => {
       const p = await progress();
-      return p.pending === 0 && p.reissued - cards0.reissued >= centre.seated ? p : undefined;
+      return p.pending === 0 && p.versions - cards0.versions >= centre.seated ? p : undefined;
     }, 300_000);
-    ctx.check(`exactly ${centre.seated} admit cards reissued, no others`, cards1.reissued - cards0.reissued === centre.seated, { cards0, cards1 });
+    ctx.check(`exactly ${centre.seated} admit cards reissued, no others`, cards1.versions - cards0.versions === centre.seated, { cards0, cards1 });
     const v = (await http('GET', `${urls.admitcard}/verify/${oldQr}`)).body;
     ctx.check("the moved candidate's old card reads INVALID in its QR check", v.valid === false, v);
     const fresh = (await http('GET', `${urls.admitcard}/verify/${await qrOf(tok)}`)).body;

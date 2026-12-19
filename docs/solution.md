@@ -160,7 +160,7 @@ tests (`npm test`). Sizes are scaled down by default and configurable (see READM
 | 5 | Photo change: only that card, ahead of the bulk run | ✅ | |
 | 6 | Lookups while generation runs | ✅ | Inside scenario 4: 2,000 lookups, "N cards ahead of yours". |
 | 7 | Upload breaks and resumes; same batch twice | ✅ | |
-| 8 | 3,000 unreadable sheets → review queue | ⚠️ partial | Review queue and "results wait" rule exist; no dedicated scenario. |
+| 8 | 3,000 unreadable sheets → review queue | ✅ | 300 in the suite (`S8_UNREADABLE=3000` for full); readable sheets keep scoring; compute refused until reviewed. |
 | 9 | Objections paid; upheld refunded exactly once | ✅ | 1,200 in the suite (`S9_COUNT=12000` for full); gateway fakes refund timeouts. |
 | 10 | Revised key: 3 answers changed, 1 dropped | ✅ | Per-question explanation; deltas sum to the mark change. |
 | 11 | Scoring worker crashes mid-rescore | ✅ | |
@@ -193,13 +193,13 @@ uploads, breaks, resumes, duplicates and truncations against the live system).
 
 ## 8. Known bugs and limitations
 
-- Scenarios 14, 15 and 18 are not implemented, and 8 and 17 only partly (table above).
+- Scenarios 14 and 15 are not implemented, and 17 and 18 only partly (table above).
 - Admit-card PDFs show the photo as a reference (version + key), not the embedded image.
 - Simulators keep state in memory; restarting one resets its ledger or stats.
 - Delivery receipts and gateway callbacks from the simulators are signed only for the gateway; real vendors' signatures are not modelled.
 - The scaled default sizes (30k applicants, 3k sheets) are for test speed; full-size numbers come from the
   allocation benchmark and the operations document.
-- No web UI yet beyond the HTTP APIs.
+- The web UI (http://localhost:8080) is deliberately minimal: candidate portal, one staff dashboard, public QR check. Candidate sign-in is application number + date of birth (a real system adds an OTP); staff share one demo password.
 - Not deployed to a public URL yet.
 
 ## 9. Where I used AI, and how I checked it
@@ -210,4 +210,5 @@ The code was written with Claude (Anthropic) as a pair programmer. Checks I reli
   failed; an earlier, weaker version of the test did *not* fail, which is how the gap was found.
 - Real bugs found this way and fixed: a lagging status query left payments pending (→ reconcile queue);
   a slow scoring job overwrote a newer key's score (→ latest-key guard + sweep); a fixed-window rate
-  limiter exceeded the SMS vendor's sliding limit (→ 9 per 100 ms).
+  limiter exceeded the SMS vendor's sliding limit (→ 9 per 100 ms); a card rendered while its seat
+  changed was saved stale and never regenerated (→ re-check after save).

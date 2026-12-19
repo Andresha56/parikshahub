@@ -68,7 +68,7 @@ async function main() {
   app.get('/admin/admitcards/progress', requireRole('admin', 'controller'), async (_req, res) => {
     const [r] = (await db.execute(sql`select count(*) filter (where seat_version is not null)::int seated,
       count(*) filter (where ${staleSql})::int pending, count(*) filter (where card_version > 0)::int generated,
-      count(*) filter (where card_version > 1)::int reissued from cards`)).rows;
+      count(*) filter (where card_version > 1)::int reissued, coalesce(sum(card_version), 0)::int versions from cards`)).rows;
     res.json({ ...r, queue: await queue(CARD_QUEUE).getJobCounts('waiting', 'prioritized', 'active', 'delayed', 'failed') });
   });
 

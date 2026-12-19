@@ -155,6 +155,11 @@ services:
     environment: { <<: *env, PORT: "4103", SERVICE: sim-whatsapp, CHANNEL: whatsapp }
     ports: ["4103:4103"]
 
+  ui:
+    build: ./ui
+    depends_on: [applicant, payments, allocation, admitcard, scanning, scoring, results-read, notification, sim-gateway]
+    ports: ["8080:8080"]
+
   runner:
     <<: *app
     profiles: [tools]

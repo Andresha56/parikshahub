@@ -89,6 +89,12 @@ async function main() {
       .where(and(isNotNull(candidates.shift), isNotNull(candidates.appNo))).orderBy(candidates.appNo).limit(Number(req.query.limit ?? 1000)));
   });
 
+  // The review queue: sheets waiting for a person, with what the reader could make out ('?' = unreadable).
+  app.get('/admin/scoring/reviews', requireRole('admin', 'expert'), async (req, res) => {
+    res.json(await db.select({ sheetId: reviews.sheetId, reason: reviews.reason, answers: sheets.answers }).from(reviews)
+      .innerJoin(sheets, eq(sheets.sheetId, reviews.sheetId)).where(eq(reviews.open, true)).orderBy(reviews.sheetId).limit(Number(req.query.limit ?? 5000)));
+  });
+
   // A person enters the answers of a sheet whose mark could not be read; it is then scored normally.
   app.post('/admin/scoring/reviews/:sheetId', requireRole('admin', 'expert'), async (req, res) => {
     const answers = z.string().regex(/^[A-D-]{150}$/).parse(req.body.answers);

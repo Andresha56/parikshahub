@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { openDb } from '../../lib/db';
 import { emit, emitMany, startRelay, streamOf } from '../../lib/outbox';
@@ -58,6 +58,22 @@ async function main() {
       return a;
     });
     res.status(201).json({ applicantId: row.id, appNo: row.appNo, token: signToken({ sub: row.id, role: 'candidate' }) });
+  });
+
+  // Sign-in for the demo UI. Candidates: application number + date of birth (a real deployment would
+  // add an OTP to the registered phone). Staff: role + the shared STAFF_PASSWORD.
+  app.post('/auth/login', async (req, res) => {
+    const b = z.union([
+      z.object({ appNo: z.coerce.number().int(), dob: z.string() }),
+      z.object({ role: z.enum(['admin', 'finance', 'controller', 'expert', 'scanner']), password: z.string() }),
+    ]).parse(req.body);
+    if ('role' in b) {
+      if (b.password !== env('STAFF_PASSWORD', 'demo')) return void res.status(401).json({ error: 'wrong password' });
+      return void res.json({ role: b.role, token: signToken({ sub: `staff-${b.role}`, role: b.role }) });
+    }
+    const [a] = await db.select().from(applicants).where(and(eq(applicants.appNo, b.appNo), eq(applicants.dob, b.dob)));
+    if (!a) return void res.status(401).json({ error: 'application number and date of birth do not match' });
+    res.json({ role: 'candidate', applicantId: a.id, token: signToken({ sub: a.id, role: 'candidate' }) });
   });
 
   // A candidate sees only their own record (the id comes from the token, never from the URL).
