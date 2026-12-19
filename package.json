@@ -5,9 +5,11 @@
     "dev": "tsx scripts/dev.ts",
     "build": "tsc -p .",
     "typecheck": "tsc --noEmit -p .",
-    "db:generate": "for s in applicant payments allocation admitcard scanning scoring; do SVC=$s drizzle-kit generate; done",
+    "db:generate": "for s in applicant payments allocation admitcard scanning scoring notification; do SVC=$s drizzle-kit generate; done",
     "scenario": "tsx src/scenarios/run.ts",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "loadtest": "tsx scripts/loadtest.ts",
+    "bench:allocation": "tsx scripts/bench-allocation.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",

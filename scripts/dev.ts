@@ -10,6 +10,9 @@ const common = {
   GATEWAY_URL: 'http://127.0.0.1:4100',
   GATEWAY_PUBLIC_URL: 'http://127.0.0.1:4100',
   PAYMENTS_PUBLIC_URL: 'http://127.0.0.1:4002',
+  SMS_URL: 'http://127.0.0.1:4102',
+  WHATSAPP_URL: 'http://127.0.0.1:4103',
+  NOTIFY_PUBLIC_URL: 'http://127.0.0.1:4008',
 };
 const procs: [string, string, Record<string, string>][] = [
   ['sim-gateway', 'src/sims/gateway.ts', { PORT: '4100' }],
@@ -25,6 +28,10 @@ const procs: [string, string, Record<string, string>][] = [
   ['scoring', 'src/services/scoring/main.ts', { PORT: '4006', DATABASE_URL: `${pg}/pk_scoring` }],
   ['scoring-worker', 'src/services/scoring/worker.ts', { DATABASE_URL: `${pg}/pk_scoring` }],
   ['results-read', 'src/services/results/main.ts', { PORT: '4007' }],
+  ['notification', 'src/services/notification/main.ts', { PORT: '4008', DATABASE_URL: `${pg}/pk_notification` }],
+  ['notification-worker', 'src/services/notification/worker.ts', { DATABASE_URL: `${pg}/pk_notification` }],
+  ['sim-sms', 'src/sims/messaging.ts', { PORT: '4102', CHANNEL: 'sms' }],
+  ['sim-whatsapp', 'src/sims/messaging.ts', { PORT: '4103', CHANNEL: 'whatsapp' }],
   ['allocation-worker', 'src/services/allocation/worker.ts', { DATABASE_URL: `${pg}/pk_allocation` }],
 ];
 for (const [name, file, extra] of procs) {

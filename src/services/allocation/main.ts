@@ -8,7 +8,9 @@ import { requireRole } from '../../lib/auth';
 import { now, startClock } from '../../lib/clock';
 import { enqueue } from '../../lib/queue';
 import { env } from '../../lib/env';
-import { candidates, centres, runs, seats } from './schema';
+import { candidates, centres, relocations, runs, seats } from './schema';
+import { emit } from '../../lib/outbox';
+import { createHash } from 'node:crypto';
 import { demoCentres } from './allocate';
 
 export const ALLOCATION_QUEUE = 'allocation.run';
@@ -90,6 +92,44 @@ async function main() {
       ok: !overCapacity.length && !seatOutOfRange.length && !accessibilityUnmet.length && !!accounted,
       overCapacity, seatOutOfRange, accessibilityUnmet, everyCandidateAccountedFor: accounted, counts,
     });
+  });
+
+  // A centre cancels: mark it, announce it, and move only its candidates (allocation worker).
+  app.post('/admin/centres/:id/cancel', requireRole('admin', 'controller'), async (req, res) => {
+    const id = Number(req.params.id);
+    const reason = String(req.body.reason ?? 'centre cancelled');
+    const done = await db.transaction(async (tx) => {
+      const got = await tx.update(centres).set({ status: 'CANCELLED' }).where(and(eq(centres.id, id), eq(centres.status, 'ACTIVE'))).returning();
+      if (got.length) await emit(tx, 'allocation.centre_cancelled', 1, { centreId: id, reason });
+      return got.length > 0;
+    });
+    if (done) await enqueue(ALLOCATION_QUEUE, { relocateCentre: id }, { jobId: `relocate-${id}`, attempts: 5 });
+    res.status(done ? 202 : 409).json(done ? { centreId: id, relocating: true } : { error: 'centre not active' });
+  });
+
+  app.get('/admin/allocation/active', requireRole('admin', 'controller'), async (_req, res) => {
+    const [r] = await db.select().from(runs).where(eq(runs.active, true));
+    res.json(r ?? null);
+  });
+
+  // The fullest active centre (all shifts) in the active allocation, with a few of its candidates.
+  app.get('/admin/allocation/fullest', requireRole('admin', 'controller'), async (_req, res) => {
+    const [r] = (await db.execute(sql`select s.centre_id, count(*)::int seated from seats s join runs r on r.id = s.run_id and r.active
+      join centres c on c.id = s.centre_id and c.status = 'ACTIVE' group by s.centre_id order by count(*) desc, s.centre_id limit 1`)).rows as any[];
+    const sample = (await db.execute(sql`select s.applicant_id from seats s join runs r on r.id = s.run_id and r.active where s.centre_id = ${r.centre_id} order by s.applicant_id limit 5`)).rows.map((x: any) => x.applicant_id);
+    res.json({ centreId: r.centre_id, seated: r.seated, sample });
+  });
+
+  // Fingerprint of everyone who was NOT moved off a centre: equal before and after a cancellation
+  // proves nobody else's seat changed.
+  app.get('/admin/allocation/digest', requireRole('admin', 'controller'), async (req, res) => {
+    const c = Number(req.query.centreId);
+    const rows = (await db.execute(sql`select s.applicant_id, s.centre_id, s.shift, s.seat_no, s.scribe_seat_no from seats s join runs r on r.id = s.run_id and r.active
+      where s.centre_id <> ${c} and s.applicant_id not in (select applicant_id from relocations where centre_id = ${c}) order by s.applicant_id`)).rows;
+    const [m] = (await db.execute(sql`select (select count(*)::int from relocations where centre_id = ${c}) moved,
+      (select count(*)::int from relocations where centre_id = ${c} and to_seat is null) unplaced,
+      (select count(*)::int from seats s join runs r on r.id = s.run_id and r.active where s.centre_id = ${c}) at_centre`)).rows as any[];
+    res.json({ others: createHash('sha256').update(JSON.stringify(rows)).digest('hex'), count: rows.length, ...m });
   });
 
   // A candidate sees only their own seat in the active allocation.

@@ -2,7 +2,7 @@
 // each checked for invariants 2 and 3 plus accessibility. Not hand-picked cases.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocate, Cand, Centre, resultHash } from '../src/services/allocation/allocate';
+import { allocate, Cand, Centre, relocate, resultHash } from '../src/services/allocation/allocate';
 import { rng } from '../src/scenarios/ctx';
 
 function randomCase(seed: number) {
@@ -79,5 +79,32 @@ test('allocation invariants hold for 500 random inputs', () => {
     // Determinism: same data in a different order gives the identical result.
     const again = allocate([...cands].reverse(), [...centres].reverse());
     assert.equal(resultHash(again.seats, again.unallocated), resultHash(seats, unallocated), `seed ${seed}: not deterministic`);
+  }
+});
+
+test('relocation after a centre cancels: only its candidates move, capacity and accessibility hold', () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const { centres, cands } = randomCase(seed);
+    if (centres.length < 2) continue;
+    const { seats } = allocate(cands, centres);
+    const gone = centres[0].id;
+    const keep = seats.filter((s) => s.centreId !== gone);
+    const byId = new Map(cands.map((c) => [c.id, c]));
+    const displaced = seats.filter((s) => s.centreId === gone).map((s) => ({ ...byId.get(s.applicantId)!, shift: s.shift }));
+    const { moves, unplaced } = relocate(displaced, centres.slice(1), keep);
+    assert.equal(moves.length + unplaced.length, displaced.length, `seed ${seed}: someone lost`);
+    const all = [...keep, ...moves];
+    const taken = new Set<string>();
+    for (const s of all) {
+      const c = centres.find((x) => x.id === s.centreId)!;
+      assert.notEqual(s.centreId, gone, `seed ${seed}: seat at the cancelled centre`);
+      for (const n of [s.seatNo, ...(s.scribeSeatNo ? [s.scribeSeatNo] : [])]) {
+        assert.ok(n >= 1 && n <= c.capacity, `seed ${seed}: beyond capacity`);
+        assert.ok(!taken.has(`${s.centreId}/${s.shift}/${n}`), `seed ${seed}: seat given twice`);
+        taken.add(`${s.centreId}/${s.shift}/${n}`);
+      }
+      const cand = byId.get(s.applicantId)!;
+      if (cand.gf || cand.scribe) assert.ok(s.seatNo <= c.groundFloor, `seed ${seed}: ground floor not met after move`);
+    }
   }
 });

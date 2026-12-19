@@ -83,6 +83,63 @@ export function allocate(cands: Cand[], centres: Centre[]) {
   return { seats, unallocated };
 }
 
+/**
+ * Move the candidates of a cancelled centre into free seats elsewhere, touching nobody else.
+ * Same priority order and district route as allocate(); within a district, the candidate's own shift
+ * first (same paper and time), then the centre-shift with most free seats. Seat numbers are the lowest
+ * free ones of the right kind, so the result is deterministic.
+ */
+export function relocate(displaced: (Cand & { shift: number })[], centres: Centre[], occupied: Seat[]) {
+  const used = new Map<string, Set<number>>();
+  for (const s of occupied) {
+    const k = `${s.centreId}/${s.shift}`;
+    const set = used.get(k) ?? new Set<number>();
+    set.add(s.seatNo);
+    if (s.scribeSeatNo) set.add(s.scribeSeatNo);
+    used.set(k, set);
+  }
+  const byDistrict = new Map<number, Centre[]>();
+  for (const c of [...centres].sort((a, b) => a.id - b.id)) byDistrict.set(c.district, [...(byDistrict.get(c.district) ?? []), c]);
+  const districts = [...byDistrict.keys()].sort((a, b) => a - b);
+  const freeSeats = (c: Centre, shift: number, from: number, to: number) => {
+    const set = used.get(`${c.id}/${shift}`) ?? new Set<number>();
+    const out: number[] = [];
+    for (let n = from; n <= to; n++) if (!set.has(n)) out.push(n);
+    return out;
+  };
+
+  const moves: Seat[] = [];
+  const unplaced: string[] = [];
+  for (const c of [...displaced].sort(byPriority)) {
+    const need = c.scribe ? 2 : c.gf ? 1 : 0;
+    const dist = (d: number) => Math.min(...c.prefs.map((p) => Math.abs(p - d)));
+    const route = [...c.prefs, ...districts.filter((d) => !c.prefs.includes(d)).sort((a, b) => dist(a) - dist(b) || a - b)];
+    let seat: Seat | undefined;
+    for (const d of route) {
+      const options = (byDistrict.get(d) ?? []).flatMap((ctr) => SHIFTS.map((shift) => {
+        const gf = freeSeats(ctr, shift, 1, ctr.groundFloor);
+        const other = freeSeats(ctr, shift, ctr.groundFloor + 1, ctr.capacity);
+        return { ctr, shift, gf, other, free: gf.length + other.length };
+      })).filter((o) => (need ? o.gf.length >= need : o.free > 0))
+        .sort((a, b) => Number(a.shift !== c.shift) - Number(b.shift !== c.shift) || b.free - a.free || a.ctr.id - b.ctr.id || a.shift - b.shift);
+      const o = options[0];
+      if (!o) continue;
+      if (need) seat = { applicantId: c.id, centreId: o.ctr.id, shift: o.shift, seatNo: o.gf[0], scribeSeatNo: c.scribe ? o.gf[1] : null, groundFloor: true };
+      else if (o.other.length) seat = { applicantId: c.id, centreId: o.ctr.id, shift: o.shift, seatNo: o.other[0], scribeSeatNo: null, groundFloor: false };
+      else seat = { applicantId: c.id, centreId: o.ctr.id, shift: o.shift, seatNo: o.gf[0], scribeSeatNo: null, groundFloor: true };
+      break;
+    }
+    if (!seat) { unplaced.push(c.id); continue; }
+    const k = `${seat.centreId}/${seat.shift}`;
+    const set = used.get(k) ?? new Set<number>();
+    set.add(seat.seatNo);
+    if (seat.scribeSeatNo) set.add(seat.scribeSeatNo);
+    used.set(k, set);
+    moves.push(seat);
+  }
+  return { moves, unplaced };
+}
+
 export const hashOf = (rows: unknown[]) => createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 export const inputHash = (cands: Cand[], centres: Centre[]) =>
   hashOf([[...cands].sort((a, b) => (a.id < b.id ? -1 : 1)), [...centres].sort((a, b) => a.id - b.id)]);

@@ -59,3 +59,12 @@ export const unallocated = pgTable('unallocated', {
   runId: uuid('run_id').notNull(),
   applicantId: uuid('applicant_id').notNull(),
 }, (t) => [primaryKey({ columns: [t.runId, t.applicantId] })]);
+
+// Who was moved off a cancelled centre, from where to where.
+export const relocations = pgTable('relocations', {
+  centreId: integer('centre_id').notNull(),
+  applicantId: uuid('applicant_id').notNull(),
+  from: text('from_seat').notNull(),
+  to: text('to_seat'), // null = could not be placed anywhere
+  at: timestamp('at', { withTimezone: true }).notNull(),
+}, (t) => [primaryKey({ columns: [t.centreId, t.applicantId] })]);

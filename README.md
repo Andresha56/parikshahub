@@ -1,7 +1,9 @@
 # ParikshaHub
 
-Exam platform from application to final selection, built around invariants that must survive retries,
-crashes, duplicates and reordering. Work in progress: see the scenario table in [docs/solution.md](docs/solution.md).
+An exam platform from application to published result, built around invariants that must survive retries,
+crashes, duplicates and reordering. Design, decisions and the scenario table: [docs/solution.md](docs/solution.md).
+Events and queues: [docs/events.md](docs/events.md). API: [docs/openapi.yaml](docs/openapi.yaml).
+Measured numbers: [docs/operations.md](docs/operations.md).
 
 ## Run everything (needs only a container runtime)
 
@@ -11,26 +13,35 @@ docker compose up -d --build
 
 | Component | Port | What it is |
 |---|---|---|
-| applicant | 4001 | registration, candidate profile |
-| payments | 4002 | fee orders, gateway callbacks, refunds |
-| payments-worker | – | refund queue, reconcile queue, sweeper |
-| sim-gateway | 4100 | payment gateway simulator with fault switches |
-| postgres, redis | – | one database per service; Redis = broker (Streams) + queues (BullMQ) |
+| applicant | 4001 | registration, photo |
+| payments (+worker) | 4002 | fee and objection orders, gateway callbacks, reconcile, refunds |
+| allocation (+worker) | 4003 | centres, deterministic allocation runs, centre cancellation |
+| admitcard (+worker ×2) | 4004 | admit-card PDFs in S3, public QR check |
+| scanning (+worker) | 4005 | resumable sheet uploads, sheet reading |
+| scoring (+worker ×2) | 4006 | keys, scores, objections, result revisions, publication |
+| results-read | 4007 | result lookups, Redis only (keeps working with scoring down) |
+| notification (+worker) | 4008 | result and card SMS, WhatsApp fallback |
+| sim-gateway / sim-hub / sim-sms / sim-whatsapp | 4100–4103 | simulators with fault switches |
+| postgres, redis, s3 (SeaweedFS) | – | one database per service; Redis = events (Streams) + queues (BullMQ) |
 
-## Tests, scenarios, scaling
+## Tests and scenarios
+
+Everything runs inside the `runner` container against the live stack:
 
 ```bash
 docker compose run --rm --build runner npm test
 ```
 ```bash
-docker compose run --rm --build runner npm run scenario -- 1 --seed 42
+docker compose run --rm runner npm run scenario -- all --seed 42
 ```
 ```bash
-docker compose up -d --scale payments-worker=3
+docker compose run --rm runner npm run scenario -- 3 13 --seed 7
 ```
-```bash
-docker compose kill payments-worker
-```
+
+Sizes are scaled down by default; raise them with env vars on the runner (`-e S2_COUNT=900000`,
+`S9_COUNT`, `S10_SHEETS`, `P4_SEQUENCES`). Chaos: `docker compose kill scoring-worker`, `docker compose up -d --scale admitcard-worker=4`.
+
+Benchmarks: `npm run bench:allocation` (9 lakh, in-process) and `npm run loadtest` (result lookups).
 
 ## Local development without Docker
 

@@ -12,6 +12,9 @@ export const urls = {
   hub: process.env.HUB_URL ?? 'http://127.0.0.1:4101',
   scoring: process.env.SCORING_URL ?? 'http://127.0.0.1:4006',
   results: process.env.RESULTS_URL ?? 'http://127.0.0.1:4007',
+  notify: process.env.NOTIFY_URL ?? 'http://127.0.0.1:4008',
+  sms: process.env.SMS_URL ?? 'http://127.0.0.1:4102',
+  whatsapp: process.env.WHATSAPP_URL ?? 'http://127.0.0.1:4103',
   gateway: process.env.GATEWAY_URL ?? 'http://127.0.0.1:4100',
 };
 export const adminToken = () => signToken({ sub: 'scenario-runner', role: 'admin' });
@@ -67,7 +70,7 @@ export class Ctx {
     const body = {
       name: `Candidate ${Math.floor(this.rand() * 1e6)}`,
       dob: `199${Math.floor(this.rand() * 10)}-0${1 + Math.floor(this.rand() * 9)}-1${Math.floor(this.rand() * 9)}`,
-      phone: String(9000000000 + Math.floor(this.rand() * 999999999)),
+      phone: String(9000000000 + (parseInt(randomUUID().slice(0, 8), 16) % 999999999)), // unique per registration
       districtPrefs: prefs, ...over,
     };
     const r = await http('POST', `${urls.applicant}/applicants`, body, undefined, { 'idempotency-key': randomUUID() });

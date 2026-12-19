@@ -13,7 +13,8 @@ async function main() {
   const { db } = await openDb('admitcard');
   work<{ ids: string[] }>(CARD_QUEUE, async (job) => {
     for (const id of job.data.ids) {
-      await generateCard(db, id);
+      // Loop: if the seat or photo changed while we rendered, the card we just saved is already stale.
+      while (await generateCard(db, id));
       const left = await redis.decr('fault:admitcard:crash-after');
       if (left === 0) {
         log.error({ jobId: job.id }, 'fault injection: worker killing itself mid-chunk');

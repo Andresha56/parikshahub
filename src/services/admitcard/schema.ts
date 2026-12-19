@@ -1,4 +1,4 @@
-import { bigint, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 export { outbox, inbox } from '../../lib/outbox-tables';
 
 // One row per candidate: what the card SHOULD show (from events) and what was last generated.
@@ -20,6 +20,7 @@ export const cards = pgTable('cards', {
   genSeatVersion: bigint('gen_seat_version', { mode: 'number' }),
   genPhotoVersion: integer('gen_photo_version'),
   objectKey: text('object_key'),
+  withdrawn: boolean('withdrawn').notNull().default(false), // seat taken away: the card is invalid everywhere
   generatedAt: timestamp('generated_at', { withTimezone: true }),
 }, (t) => [index('cards_app_no').on(t.appNo)]);
 

@@ -13,9 +13,9 @@ const status = async () => (await http('GET', `${urls.scoring}/admin/scoring/sta
 const entriesOf = (shift: number) => trueKey(shift).split('').map((a) => ({ accept: [a] }));
 const publishKey = (shift: number, kind: string, entries: object[], reason: string) =>
   http('POST', `${urls.scoring}/admin/keys`, { shift, kind, entries, reason }, t());
-const waitReady = () => waitFor('every sheet scored against the latest key', async () => { const s = await status(); return s.ready ? s : undefined; }, 600_000);
+export const waitReady = () => waitFor('every sheet scored against the latest key', async () => { const s = await status(); return s.ready ? s : undefined; }, 600_000);
 
-async function computeRevision(reason: string) {
+export async function computeRevision(reason: string) {
   const before = (await http('GET', `${urls.scoring}/admin/results/revisions`, undefined, t())).body[0]?.id ?? 0;
   const c = await http('POST', `${urls.scoring}/admin/results/compute`, { reason }, t());
   if (c.status !== 202) throw new Error(`compute refused: ${JSON.stringify(c.body)}`);
@@ -30,7 +30,7 @@ const preview = (rev: number, applicantId: string) => waitFor(`revision ${rev} i
 }, 120_000);
 
 // Exam setup: SHEETS seated candidates write the paper; their sheets come in through the hub simulator.
-async function ensureExam(ctx: Ctx): Promise<Cand[]> {
+export async function ensureExam(ctx: Ctx): Promise<Cand[]> {
   await ensureSeated(ctx);
   const cands: Cand[] = await waitFor('scoring knows the seated candidates', async () => {
     const c = (await http('GET', `${urls.scoring}/admin/scoring/candidates?limit=${SHEETS}`, undefined, t())).body;

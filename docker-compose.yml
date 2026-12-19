@@ -19,6 +19,9 @@ x-app: &app
     GATEWAY_PUBLIC_URL: http://localhost:4100
     PAYMENTS_PUBLIC_URL: http://payments:4002
     S3_URL: http://s3:8333
+    SMS_URL: http://sim-sms:4102
+    WHATSAPP_URL: http://sim-whatsapp:4103
+    NOTIFY_PUBLIC_URL: http://notification:4008
 
 services:
   postgres:
@@ -127,11 +130,36 @@ services:
     environment: { <<: *env, PORT: "4007", SERVICE: results-read }
     ports: ["4007:4007"]
 
+  notification:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/notification/main.ts"]
+    environment: { <<: *env, PORT: "4008", SERVICE: notification, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_notification" }
+    ports: ["4008:4008"]
+
+  notification-worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/notification/worker.ts"]
+    environment: { <<: *env, SERVICE: notification-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_notification" }
+
+  sim-sms:
+    <<: *app
+    depends_on: []
+    command: ["node", "--import", "tsx", "src/sims/messaging.ts"]
+    environment: { <<: *env, PORT: "4102", SERVICE: sim-sms, CHANNEL: sms }
+    ports: ["4102:4102"]
+
+  sim-whatsapp:
+    <<: *app
+    depends_on: []
+    command: ["node", "--import", "tsx", "src/sims/messaging.ts"]
+    environment: { <<: *env, PORT: "4103", SERVICE: sim-whatsapp, CHANNEL: whatsapp }
+    ports: ["4103:4103"]
+
   runner:
     <<: *app
     profiles: [tools]
     restart: "no"
-    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, scanning, scanning-worker, scoring, scoring-worker, results-read, sim-gateway, sim-hub]
+    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, scanning, scanning-worker, scoring, scoring-worker, results-read, notification, notification-worker, sim-gateway, sim-hub, sim-sms, sim-whatsapp]
     volumes: [/var/run/docker.sock:/var/run/docker.sock]
     command: ["npm", "test"]
     environment:
@@ -144,6 +172,7 @@ services:
       HUB_URL: http://sim-hub:4101
       SCORING_URL: http://scoring:4006
       RESULTS_URL: http://results-read:4007
+      NOTIFY_URL: http://notification:4008
       GATEWAY_URL: http://sim-gateway:4100
 
 volumes:

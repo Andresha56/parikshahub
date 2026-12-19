@@ -1,0 +1,172 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub
+  version: 0.1.0
+  description: |
+    Public and staff HTTP interfaces. Each service listens on its own port (local defaults shown in `servers`).
+    Auth: `Authorization: Bearer <token>`; a token carries `{sub, role}` signed with HMAC-SHA256.
+    Roles: candidate, admin, finance, controller, expert, scanner. Candidate endpoints take the identity from the
+    token, never from the URL. Every response carries `x-trace-id` (send one to join a trace).
+    Every service also exposes `GET /health`, `GET /admin/clock` and `POST /admin/clock` (admin: `{at}` or `{advanceMs}`).
+servers:
+  - { url: http://localhost:4001, description: applicant }
+  - { url: http://localhost:4002, description: payments }
+  - { url: http://localhost:4003, description: allocation }
+  - { url: http://localhost:4004, description: admitcard }
+  - { url: http://localhost:4005, description: scanning }
+  - { url: http://localhost:4006, description: scoring }
+  - { url: http://localhost:4007, description: results-read }
+  - { url: http://localhost:4008, description: notification }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  schemas:
+    Error: { type: object, properties: { error: { type: string } } }
+    KeyEntry:
+      type: object
+      required: [accept]
+      properties:
+        accept: { type: array, items: { enum: [A, B, C, D] }, minItems: 1 }
+        dropped: { type: boolean }
+security: [{ bearer: [] }]
+paths:
+  /applicants:
+    post:
+      summary: "[applicant] Register (idempotent on Idempotency-Key)"
+      security: []
+      parameters: [{ in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, dob, phone, districtPrefs]
+              properties:
+                name: { type: string }
+                dob: { type: string, format: date }
+                phone: { type: string, pattern: '^\d{10}$' }
+                districtPrefs: { type: array, items: { type: integer, minimum: 1, maximum: 30 }, minItems: 3, maxItems: 3 }
+                needsGroundFloor: { type: boolean }
+                needsScribe: { type: boolean }
+                feeWaiver: { type: boolean }
+      responses:
+        '201': { description: "{applicantId, appNo, token}" }
+        '400': { description: invalid }
+  /applicants/me:
+    get: { summary: "[applicant] Own record (candidate)", responses: { '200': { description: applicant } } }
+  /applicants/me/photo:
+    put:
+      summary: "[applicant] Replace photo (candidate); triggers an urgent admit-card reissue"
+      requestBody: { content: { application/json: { schema: { type: object, properties: { imageBase64: { type: string } } } } } }
+      responses: { '200': { description: "{photoVersion}" } }
+  /admin/applicants/bulk:
+    post: { summary: "[applicant] Demo data: N deterministic applicants (admin)", responses: { '200': { description: "{inserted}" } } }
+
+  /fees/{applicantId}/order:
+    post:
+      summary: "[payments] Start or resume paying the ₹500 fee (candidate). Never creates a second payable order."
+      parameters: [{ in: path, name: applicantId, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: "{status: PAID} or the existing open order {status: CREATED, orderId, payUrl}" }
+        '201': { description: new order }
+        '409': { description: registration still processing / concurrent attempt — retry }
+  /orders/objection/{objectionId}:
+    post:
+      summary: "[payments] Pay ₹100 for an objection (candidate); one live order per objection"
+      parameters: [{ in: path, name: objectionId, required: true, schema: { type: string } }]
+      responses: { '200': { description: "{status, orderId, payUrl}" } }
+  /gateway/callback:
+    post:
+      summary: "[payments] Gateway callback. Header x-gateway-signature = hex HMAC-SHA256 of the raw body. Only triggers a status query."
+      security: []
+      responses: { '200': { description: ok }, '401': { description: bad signature } }
+  /admin/fees/{applicantId}:
+    get: { summary: "[payments] Account, orders, captures, refunds (admin, finance)", parameters: [{ in: path, name: applicantId, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /admin/invariants:
+    get: { summary: "[payments] Invariant 1 checks (admin, finance)", responses: { '200': { description: "{ok, unrefundedDuplicates, doubleFeePaidEvents, paidWithoutCapture, pendingRefunds}" } } }
+
+  /admin/centres/seed:
+    post: { summary: "[allocation] Demo centres {seed, scale} (admin, controller)", responses: { '200': { description: ok } } }
+  /admin/allocation/runs:
+    post: { summary: "[allocation] Start a run {activate: bool}; activate=false is a dry run", responses: { '202': { description: "{runId}" } } }
+  /admin/allocation/runs/{id}:
+    get: { summary: "[allocation] Run status with inputHash/resultHash", parameters: [{ in: path, name: id, required: true, schema: { type: string } }], responses: { '200': { description: run } } }
+  /admin/allocation/invariants:
+    get: { summary: "[allocation] Capacity, accessibility, accounting for ?runId=", responses: { '200': { description: ok } } }
+  /admin/centres/{id}/cancel:
+    post: { summary: "[allocation] Cancel a centre and relocate its candidates", parameters: [{ in: path, name: id, required: true, schema: { type: integer } }], responses: { '202': { description: relocating } } }
+  /admin/allocation/digest:
+    get: { summary: "[allocation] Fingerprint of everyone not moved off ?centreId=", responses: { '200': { description: ok } } }
+  /allocation/me:
+    get: { summary: "[allocation] Own seat in the active allocation (candidate)", responses: { '200': { description: seat }, '404': { description: none yet } } }
+
+  /admitcards/me:
+    get: { summary: "[admitcard] Where is my card: READY / QUEUED {ahead} / REGENERATING / WITHDRAWN (candidate)", responses: { '200': { description: status } } }
+  /admitcards/me/pdf:
+    get: { summary: "[admitcard] Download own card (candidate)", responses: { '200': { description: application/pdf } } }
+  /verify/{token}:
+    get:
+      summary: "[admitcard] Public QR check: valid only if this is the current, non-withdrawn version"
+      security: []
+      parameters: [{ in: path, name: token, required: true, schema: { type: string } }]
+      responses: { '200': { description: "{valid, reason?, cardVersion, currentVersion, name (initials), centre?, shift?}" } }
+  /admin/admitcards/runs:
+    post: { summary: "[admitcard] Bulk generation of all stale cards {regenerateAll?}", responses: { '202': { description: "{runId, total, chunks}" } } }
+  /admin/admitcards/progress:
+    get: { summary: "[admitcard] Counts and queue state", responses: { '200': { description: ok } } }
+
+  /scan/batches/{batchId}:
+    put:
+      summary: "[scanning] Announce a batch manifest (idempotent); returns what is missing (also how to resume)"
+      parameters: [{ in: path, name: batchId, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { hubId: { type: string }, sheets: { type: array, items: { type: object, properties: { sheetId: { type: string }, sha256: { type: string } } } } } } } } }
+      responses: { '200': { description: "{total, received, missing[]}" } }
+    get: { summary: "[scanning] Batch status", parameters: [{ in: path, name: batchId, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /scan/batches/{batchId}/sheets/{sheetId}:
+    put:
+      summary: "[scanning] Upload one sheet image (raw body). Hash must match the manifest; a repeat is acknowledged and ignored."
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string } }
+        - { in: path, name: sheetId, required: true, schema: { type: string } }
+      requestBody: { content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses: { '201': { description: received }, '200': { description: already received }, '422': { description: hash mismatch } }
+  /admin/scan/summary:
+    get: { summary: "[scanning] Counts by status and corrupt sheets awaiting a person", responses: { '200': { description: ok } } }
+  /admin/scan/sheets/{sheetId}/resolve:
+    post: { summary: "[scanning] A person rules on a corrupt sheet", parameters: [{ in: path, name: sheetId, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+
+  /admin/keys:
+    post:
+      summary: "[scoring] Publish a key version for a shift (expert); rescoring starts"
+      requestBody: { content: { application/json: { schema: { type: object, properties: { shift: { type: integer }, kind: { enum: [PROVISIONAL, FINAL] }, reason: { type: string }, entries: { type: array, minItems: 150, maxItems: 150, items: { $ref: '#/components/schemas/KeyEntry' } } } } } } }
+      responses: { '201': { description: "{keyId, version, rescoring}" } }
+  /admin/scoring/status:
+    get: { summary: "[scoring] Readiness for results (invariant 6) with reasons", responses: { '200': { description: ok } } }
+  /objections:
+    post: { summary: "[scoring] File an objection {question, claim} (candidate)", responses: { '201': { description: "{objectionId, amount}" } } }
+  /objections/me:
+    get: { summary: "[scoring] Own objections (candidate)", responses: { '200': { description: ok } } }
+  /admin/objections/decide:
+    post: { summary: "[scoring] Decide a question {shift, question, upheld, note}; repeat-safe", responses: { '200': { description: "{decided}" } } }
+  /admin/results/compute:
+    post: { summary: "[scoring] Compute a new revision (409 with reasons if not ready)", responses: { '202': { description: queued }, '409': { description: not ready } } }
+  /admin/results/publish:
+    post: { summary: "[scoring] Schedule a FINAL revision for a minute {revision, at, reason}", responses: { '202': { description: scheduled }, '409': { description: not final } } }
+  /admin/results/trace/{applicantId}:
+    get: { summary: "[scoring] Invariant 5: sheet image, key version, normalisation revision of a mark", parameters: [{ in: path, name: applicantId, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+
+  /results/me:
+    get:
+      summary: "[results-read] Own result: live revision plus every earlier published revision with reason and per-question changes (candidate)"
+      responses:
+        '200': { description: "{current, revisions[]}" }
+        '425': { description: "not published yet {publishesAt}" }
+  /admin/results/{revision}/{applicantId}:
+    get: { summary: "[results-read] Staff preview before publication", parameters: [{ in: path, name: revision, required: true, schema: { type: integer } }, { in: path, name: applicantId, required: true, schema: { type: string } }], responses: { '200': { description: ok } } }
+  /admin/results/rebuild:
+    post: { summary: "[results-read] Rebuild the read model by replaying scoring's events", responses: { '200': { description: ok } } }
+
+  /notify/receipts:
+    post: { summary: "[notification] Vendor delivery receipt {clientRef, status}", security: [], responses: { '200': { description: ok } } }
+  /admin/notify/revision/{rev}:
+    get: { summary: "[notification] Invariant 9 for a revision: members, reached, via WhatsApp", parameters: [{ in: path, name: rev, required: true, schema: { type: integer } }], responses: { '200': { description: ok } } }

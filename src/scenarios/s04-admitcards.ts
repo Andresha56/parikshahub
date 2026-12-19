@@ -5,7 +5,7 @@ import { signToken } from '../lib/auth';
 import { redis } from '../lib/redis';
 
 const t = () => adminToken();
-const progress = async () => (await http('GET', `${urls.admitcard}/admin/admitcards/progress`, undefined, t())).body;
+export const progress = async () => (await http('GET', `${urls.admitcard}/admin/admitcards/progress`, undefined, t())).body;
 const candidateToken = (i: number) => signToken({ sub: demoApplicant(DATA_SEED, i).id, role: 'candidate' });
 
 // Make sure there is an allocation, and that the admit card service has caught up with it.
@@ -20,7 +20,7 @@ export async function ensureSeated(ctx: Ctx) {
   }, 300_000);
 }
 
-const waitDone = () => waitFor('admit card generation finished', async () => {
+export const waitDone = () => waitFor('admit card generation finished', async () => {
   const p = await progress();
   return p.pending === 0 && p.queue.active === 0 && p.queue.prioritized === 0 && p.queue.waiting === 0 ? p : undefined;
 }, 900_000);

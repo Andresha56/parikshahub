@@ -36,9 +36,12 @@ async function main() {
       const d = e.data;
       const seat = { runId: d.runId, centreId: d.centreId, centreName: d.centreName, district: d.district, shift: d.shift, seatNo: d.seatNo, seatVersion: d.seatVersion };
       await tx.insert(cards).values({ applicantId: d.applicantId, ...seat }).onConflictDoNothing();
-      const [c] = await tx.update(cards).set(seat)
+      const [c] = await tx.update(cards).set({ ...seat, withdrawn: false })
         .where(and(eq(cards.applicantId, d.applicantId), sql`coalesce(${cards.seatVersion}, 0) < ${d.seatVersion}`)).returning();
       if (c && c.cardVersion > 0) return () => enqueueUrgent(d.applicantId, `s${d.seatVersion}`);
+    },
+    'allocation.unallocated': async (tx, e) => {
+      await tx.update(cards).set({ withdrawn: true, seatVersion: null }).where(eq(cards.applicantId, e.data.applicantId));
     },
   });
 
@@ -72,6 +75,7 @@ async function main() {
   // Where is my admit card? Ready, or how many cards are ahead of mine.
   app.get('/admitcards/me', requireRole('candidate'), async (_req, res) => {
     const [c] = await db.select().from(cards).where(eq(cards.applicantId, res.locals.user.sub));
+    if (c?.withdrawn) return void res.json({ status: 'WITHDRAWN', reason: 'your seat was withdrawn; contact the helpdesk' });
     if (!c || c.seatVersion == null) return void res.json({ status: 'NOT_ALLOCATED' });
     const [{ stale }] = (await db.execute(sql`select ${staleSql} as stale from cards where applicant_id = ${c.applicantId}`)).rows as any;
     if (!stale) return void res.json({ status: 'READY', cardVersion: c.cardVersion, download: '/admitcards/me/pdf' });
@@ -90,7 +94,7 @@ async function main() {
     const q = readQr(String(req.params.token));
     if (!q) return void res.status(400).json({ valid: false, reason: 'not a genuine ParikshaHub card' });
     const [c] = await db.select().from(cards).where(eq(cards.applicantId, q.applicantId));
-    const current = c && c.cardVersion === q.cardVersion;
+    const current = c && !c.withdrawn && c.cardVersion === q.cardVersion;
     res.json({
       valid: !!current,
       reason: current ? undefined : 'this card has been replaced or withdrawn',
