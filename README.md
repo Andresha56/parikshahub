@@ -7,8 +7,24 @@ Measured numbers: [docs/operations.md](docs/operations.md).
 
 ## Run everything (needs only a container runtime)
 
+Give Docker at least 6 GB of memory (Colima's default 2 GB is too small) and keep ports 8080, 4001–4008
+and 4100–4103 free.
+
 ```bash
 docker compose up -d --build
+```
+
+The stack starts empty. Run the scenarios once to fill it, then open http://localhost:8080:
+
+```bash
+docker compose run --rm --build runner npm run scenario -- all --seed 42
+```
+
+Staff sign in with a role (`admin` sees everything) and password `demo`. Candidates sign in with an application number and date
+of birth; list a few with:
+
+```bash
+docker compose exec postgres psql -U pk -d pk_applicant -c "select app_no, dob from applicants order by app_no limit 5"
 ```
 
 | Component | Port | What it is |
@@ -40,7 +56,7 @@ docker compose run --rm runner npm run scenario -- 3 13 --seed 7
 ```
 
 Sizes are scaled down by default; raise them with env vars on the runner (`-e S2_COUNT=900000`,
-`S8_UNREADABLE`, `S9_COUNT`, `S10_SHEETS`, `P4_SEQUENCES`). Chaos: `docker compose kill scoring-worker`, `docker compose up -d --scale admitcard-worker=4`.
+`S8_UNREADABLE`, `S9_COUNT`, `S10_SHEETS`, `P4_SEQUENCES`). The runner mounts the Docker socket for the chaos steps. Chaos: `docker compose kill scoring-worker`, `docker compose up -d --scale admitcard-worker=4`.
 
 Benchmarks: `npm run bench:allocation` (9 lakh, in-process) and `npm run loadtest` (result lookups).
 
