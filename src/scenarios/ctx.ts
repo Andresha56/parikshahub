@@ -1,5 +1,6 @@
 // Shared helpers for scenarios: talks to the running platform only through its HTTP interfaces.
 import { randomUUID } from 'node:crypto';
+import { execSync } from 'node:child_process';
 import { signToken } from '../lib/auth';
 
 export const urls = {
@@ -9,6 +10,8 @@ export const urls = {
   admitcard: process.env.ADMITCARD_URL ?? 'http://127.0.0.1:4004',
   scanning: process.env.SCANNING_URL ?? 'http://127.0.0.1:4005',
   hub: process.env.HUB_URL ?? 'http://127.0.0.1:4101',
+  scoring: process.env.SCORING_URL ?? 'http://127.0.0.1:4006',
+  results: process.env.RESULTS_URL ?? 'http://127.0.0.1:4007',
   gateway: process.env.GATEWAY_URL ?? 'http://127.0.0.1:4100',
 };
 export const adminToken = () => signToken({ sub: 'scenario-runner', role: 'admin' });
@@ -74,3 +77,11 @@ export class Ctx {
 }
 
 export type Scenario = { id: number; title: string; run: (ctx: Ctx) => Promise<void> };
+
+// Chaos: stop or start every container of a compose service (needs the Docker socket).
+export function dockerService(action: 'stop' | 'start', service: string) {
+  const ids = execSync(`docker ps -aq --filter label=com.docker.compose.project=parikshahub --filter label=com.docker.compose.service=${service}`)
+    .toString().split('\n').filter(Boolean);
+  if (ids.length) execSync(`docker ${action} ${ids.join(' ')}`);
+  return ids.length;
+}

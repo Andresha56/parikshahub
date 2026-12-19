@@ -23,6 +23,8 @@ export const orders = pgTable('orders', {
 }, (t) => [
   // At most one payable fee order per applicant at any moment.
   uniqueIndex('one_open_fee_order').on(t.applicantId).where(sql`purpose = 'FEE' and status = 'CREATED'`),
+  // An objection has at most one order that is payable or paid, so it can be charged only once.
+  uniqueIndex('one_live_objection_order').on(t.refId).where(sql`purpose = 'OBJECTION' and status in ('CREATED', 'PAID')`),
 ]);
 
 // One row per money movement the gateway confirmed. The primary key dedupes repeated callbacks.
@@ -44,4 +46,12 @@ export const refunds = pgTable('refunds', {
   status: text('status').notNull(), // PENDING | DONE
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   doneAt: timestamp('done_at', { withTimezone: true }),
+});
+
+// Things other services asked us to collect money for (objections), from their events.
+export const payables = pgTable('payables', {
+  refId: text('ref_id').primaryKey(),
+  applicantId: uuid('applicant_id').notNull(),
+  purpose: text('purpose').notNull(),
+  amount: integer('amount').notNull(),
 });

@@ -107,11 +107,32 @@ services:
     environment: { <<: *env, PORT: "4101", SERVICE: sim-hub, SCANNING_URL: "http://scanning:4005" }
     ports: ["4101:4101"]
 
+  scoring:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/services/scoring/main.ts"]
+    environment: { <<: *env, PORT: "4006", SERVICE: scoring, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_scoring" }
+    ports: ["4006:4006"]
+
+  scoring-worker:
+    <<: *app
+    deploy: { replicas: 2 }
+    command: ["node", "--import", "tsx", "src/services/scoring/worker.ts"]
+    environment: { <<: *env, SERVICE: scoring-worker, DATABASE_URL: "postgres://pk:pk@postgres:5432/pk_scoring" }
+
+  results-read:
+    <<: *app
+    depends_on:
+      redis: { condition: service_healthy }
+    command: ["node", "--import", "tsx", "src/services/results/main.ts"]
+    environment: { <<: *env, PORT: "4007", SERVICE: results-read }
+    ports: ["4007:4007"]
+
   runner:
     <<: *app
     profiles: [tools]
     restart: "no"
-    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, scanning, scanning-worker, sim-gateway, sim-hub]
+    depends_on: [applicant, payments, payments-worker, allocation, allocation-worker, admitcard, admitcard-worker, scanning, scanning-worker, scoring, scoring-worker, results-read, sim-gateway, sim-hub]
+    volumes: [/var/run/docker.sock:/var/run/docker.sock]
     command: ["npm", "test"]
     environment:
       <<: *env
@@ -121,6 +142,8 @@ services:
       ADMITCARD_URL: http://admitcard:4004
       SCANNING_URL: http://scanning:4005
       HUB_URL: http://sim-hub:4101
+      SCORING_URL: http://scoring:4006
+      RESULTS_URL: http://results-read:4007
       GATEWAY_URL: http://sim-gateway:4100
 
 volumes:

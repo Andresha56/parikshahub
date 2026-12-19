@@ -1,5 +1,7 @@
 FROM node:22-slim
 WORKDIR /app
+# Docker CLI, used only by the scenario runner to stop/start containers in chaos scenarios.
+COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .

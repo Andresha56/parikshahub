@@ -8,9 +8,9 @@ import { requireRole } from '../../lib/auth';
 import { now, startClock } from '../../lib/clock';
 import { env } from '../../lib/env';
 import { log } from '../../lib/log';
-import { captures, feeAccounts, orders, refunds } from './schema';
+import { captures, feeAccounts, orders, payables, refunds } from './schema';
 import { gateway, verifyGatewaySignature } from './gateway';
-import { applyCapture, enqueueReconcile, reconcileOrder } from './ledger';
+import { applyCapture, enqueueReconcile, enqueueRefund, reconcileOrder } from './ledger';
 
 export const FEE = 500;
 const ORDER_TTL_MS = 15 * 60_000;
@@ -20,7 +20,22 @@ async function main() {
   const { db, pool } = await openDb('payments');
   await startRelay(pool, 'payments');
 
-  await consume(db, 'payments', [streamOf('applicant')], {
+  await consume(db, 'payments', [streamOf('applicant'), streamOf('scoring')], {
+    'objection.filed': async (tx, e) => {
+      await tx.insert(payables).values({ refId: e.data.objectionId, applicantId: e.data.applicantId, purpose: 'OBJECTION', amount: e.data.amount }).onConflictDoNothing();
+    },
+    // Upheld objection: refund its capture. At most one refund per capture (unique), so exactly once.
+    'objection.decided': async (tx, e) => {
+      if (!e.data.upheld) return;
+      const [c] = await tx.select({ paymentId: captures.gatewayPaymentId, amount: captures.amount, applicantId: captures.applicantId })
+        .from(captures).innerJoin(orders, eq(orders.id, captures.orderId))
+        .where(and(eq(orders.refId, e.data.objectionId), eq(orders.purpose, 'OBJECTION')));
+      if (!c) return;
+      const id = randomUUID();
+      const made = await tx.insert(refunds).values({ id, gatewayPaymentId: c.paymentId, applicantId: c.applicantId, amount: c.amount, reason: 'OBJECTION_UPHELD', status: 'PENDING', createdAt: now() })
+        .onConflictDoNothing().returning();
+      if (made.length) return () => enqueueRefund(id);
+    },
     'applicant.registered': async (tx, e) => {
       await tx.insert(feeAccounts).values({
         applicantId: e.data.applicantId, amountDue: e.data.feeWaiver ? 0 : FEE, waived: e.data.feeWaiver,
@@ -76,6 +91,26 @@ async function main() {
     const g = await gateway.createOrder(id, acct.amountDue, callbackUrl).catch(() => null);
     if (!g || g.status >= 300) log.warn({ orderId: id }, 'gateway create failed; order will be reconciled');
     res.status(201).json({ status: 'CREATED', orderId: id, amount: acct.amountDue, payUrl: payUrl(id) });
+  });
+
+  // Pay for an objection: one live order per objection, reused on retry.
+  app.post('/orders/objection/:objectionId', requireRole('candidate'), async (req, res) => {
+    const refId = String(req.params.objectionId);
+    const [p] = await db.select().from(payables).where(eq(payables.refId, refId));
+    if (!p) return void res.status(409).json({ error: 'objection still processing', retryAfterMs: 500 });
+    if (p.applicantId !== res.locals.user.sub) return void res.status(403).json({ error: 'forbidden' });
+    const live = async () => (await db.select().from(orders)
+      .where(and(eq(orders.refId, refId), eq(orders.purpose, 'OBJECTION'), sql`status in ('CREATED', 'PAID')`)))[0];
+    let o = await live();
+    if (!o) {
+      const id = randomUUID();
+      try {
+        await db.insert(orders).values({ id, applicantId: p.applicantId, purpose: 'OBJECTION', refId, amount: p.amount, status: 'CREATED', createdAt: now(), updatedAt: now() });
+        await gateway.createOrder(id, p.amount, callbackUrl).catch(() => null);
+      } catch { /* a concurrent request created it */ }
+      o = (await live())!;
+    }
+    res.json({ status: o.status, orderId: o.id, amount: o.amount, payUrl: payUrl(o.id) });
   });
 
   // Gateway callback: verify the signature, then ask the gateway what actually happened.

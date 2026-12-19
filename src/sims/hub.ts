@@ -28,17 +28,16 @@ async function send(batchId: string, hubId: string, breakAfter = Infinity) {
     body: JSON.stringify({ hubId, sheets: sheets.map((s) => ({ sheetId: s.sheetId, sha256: sha256(s.img) })) }),
   })).json();
   const missing = new Set<string>(status.missing);
-  let sent = 0;
-  for (const s of sheets) {
-    if (!missing.has(s.sheetId)) continue;
-    if (sent >= breakAfter) return { sent, stoppedEarly: true };
+  const todo = sheets.filter((s) => missing.has(s.sheetId));
+  const cut = Math.min(todo.length, breakAfter);
+  const put = async (s: Sheet) => {
     const r = await fetch(`${scanning}/scan/batches/${batchId}/sheets/${s.sheetId}`, {
       method: 'PUT', headers: { ...auth, 'content-type': 'application/octet-stream' }, body: new Uint8Array(s.img),
     });
     if (!r.ok) throw new Error(`upload ${s.sheetId} failed: ${r.status}`);
-    sent++;
-  }
-  return { sent, stoppedEarly: false };
+  };
+  for (let i = 0; i < cut; i += 16) await Promise.all(todo.slice(i, Math.min(i + 16, cut)).map(put)); // 16 uploads in flight
+  return { sent: cut, stoppedEarly: cut < todo.length };
 }
 
 const app = express();

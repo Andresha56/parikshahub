@@ -11,11 +11,12 @@ export type Handler = (tx: Tx, e: Envelope) => Promise<void | (() => Promise<unk
 const MAX_DELIVERIES = 5;
 const IDLE_MS = 15_000;
 
-// Redis Streams consumer group. Each event is handled in one DB transaction together with an
+// Redis Streams consumer group. With a database, each event is handled in one transaction together with an
 // inbox row, so a redelivered or duplicated event is a no-op. A handler may return an action to
 // run after commit (e.g. enqueueing a job with a deterministic id). Messages that keep failing
 // are moved to dlq.<group> and logged as an alert, so they never block what is behind them.
-export async function consume(db: Db, group: string, streams: string[], handlers: Record<string, Handler>) {
+// Without a database (db = null, for Redis-only read models) handlers must be idempotent on their own.
+export async function consume(db: Db | null, group: string, streams: string[], handlers: Record<string, Handler>) {
   const conn = newRedis();
   const me = `${hostname()}-${process.pid}`;
   for (const s of streams) {
@@ -30,7 +31,8 @@ export async function consume(db: Db, group: string, streams: string[], handlers
     if (h) {
       await withTrace(e.traceId, async () => {
         let after = undefined as void | (() => Promise<unknown>);
-        await db.transaction(async (tx) => {
+        if (!db) after = await h(undefined as unknown as Tx, e);
+        else await db.transaction(async (tx) => {
           const fresh = await tx.insert(inbox).values({ eventId: e.id }).onConflictDoNothing().returning();
           if (fresh.length) after = await h(tx, e);
         });
@@ -49,7 +51,9 @@ export async function consume(db: Db, group: string, streams: string[], handlers
     try {
       const evs = msgs.map(([, f]) => upcast(JSON.parse(f[1]) as Envelope));
       const afters: (() => Promise<unknown>)[] = [];
-      await db.transaction(async (tx) => {
+      if (!db) {
+        for (const e of evs) if (handlers[e.type]) await withTrace(e.traceId, () => handlers[e.type](undefined as unknown as Tx, e));
+      } else await db.transaction(async (tx) => {
         const ids = evs.filter((e) => handlers[e.type]).map((e) => ({ eventId: e.id }));
         const fresh = new Set(ids.length
           ? (await tx.insert(inbox).values(ids).onConflictDoNothing().returning()).map((r) => r.eventId) : []);

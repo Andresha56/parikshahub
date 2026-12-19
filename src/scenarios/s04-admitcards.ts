@@ -9,7 +9,7 @@ const progress = async () => (await http('GET', `${urls.admitcard}/admin/admitca
 const candidateToken = (i: number) => signToken({ sub: demoApplicant(DATA_SEED, i).id, role: 'candidate' });
 
 // Make sure there is an allocation, and that the admit card service has caught up with it.
-async function ensureSeated(ctx: Ctx) {
+export async function ensureSeated(ctx: Ctx) {
   if ((await progress()).seated < COUNT) await s02.run(ctx);
   let last = -1;
   return waitFor('admit card service caught up with seat events', async () => {

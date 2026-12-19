@@ -13,6 +13,7 @@ const defaults = {
   dropCallbacks: false, // never send callbacks (only the status query can find the payment)
   statusLag: 0, // status query keeps saying CREATED for this many calls after payment
   statusError: false, // status query answers 503
+  refundTimeout: false, // perform the refund, then answer 504 as if it timed out
 };
 let faults = { ...defaults };
 const orders = new Map<string, Order>();
@@ -95,6 +96,7 @@ app.post('/refunds', (req, res) => {
   const e: Entry = { kind: 'refund', orderId: cap.orderId, paymentId, amount, at: new Date().toISOString(), idempotencyKey };
   ledger.push(e);
   refundKeys.set(idempotencyKey, e);
+  if (faults.refundTimeout) return void res.status(504).json({ error: 'gateway timeout' });
   res.json(e);
 });
 

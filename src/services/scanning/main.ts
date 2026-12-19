@@ -61,6 +61,19 @@ async function main() {
       res.status(fresh ? 201 : 200).json({ sheetId, status: fresh ? 'RECEIVED' : 'ALREADY_RECEIVED' });
     });
 
+  // A person has dealt with a corrupt sheet (re-scanned it under its id, or ruled it unusable).
+  app.post('/admin/scan/sheets/:sheetId/resolve', requireRole('admin'), async (req, res) => {
+    const sheetId = String(req.params.sheetId);
+    const decision = String(req.body.decision ?? 'rejected');
+    const done = await db.transaction(async (tx) => {
+      const got = await tx.update(sheets).set({ status: 'RESOLVED', error: decision })
+        .where(and(eq(sheets.sheetId, sheetId), eq(sheets.status, 'CORRUPT'))).returning();
+      if (got.length) await emit(tx, 'scan.sheet_resolved', 1, { sheetId, decision });
+      return got.length > 0;
+    });
+    res.status(done ? 200 : 404).json({ resolved: done });
+  });
+
   app.get('/admin/scan/summary', requireRole('admin'), async (_req, res) => {
     const rows = (await db.execute(sql`select status, count(*)::int n from sheets group by status`)).rows;
     const corrupt = await db.select({ sheetId: sheets.sheetId, error: sheets.error }).from(sheets).where(eq(sheets.status, 'CORRUPT')).limit(100);

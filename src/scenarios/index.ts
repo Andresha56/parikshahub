@@ -3,5 +3,7 @@ import { s01 } from './s01-payment';
 import { s02 } from './s02-allocation';
 import { s04, s05 } from './s04-admitcards';
 import { s07, s16 } from './s07-scanning';
+import { s10, s11, s12 } from './s10-scoring';
+import { s09 } from './s09-objections';
 
-export const scenarios: Scenario[] = [s01, s02, s04, s05, s07, s16];
+export const scenarios: Scenario[] = [s01, s02, s04, s05, s07, s16, s09, s10, s11, s12];
